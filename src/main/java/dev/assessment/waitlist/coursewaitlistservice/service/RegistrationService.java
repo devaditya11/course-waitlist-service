@@ -15,23 +15,22 @@ public class RegistrationService {
     private final Set<String> waitlist = new LinkedHashSet<>();
 
     public RegistrationService(@Value("${course.capacity}") int capacity) {
-        if (capacity < 0) {
-            throw new IllegalArgumentException("Course capacity cannot be negative");
+        if (capacity <= 0) {
+            throw new IllegalArgumentException("Course capacity must be greater than zero");
         }
         this.capacity = capacity;
     }
 
     public synchronized EnrollmentResponse validateAndSave(String learnerId, Boolean prerequisitesCompleted) {
-        if (!Boolean.TRUE.equals(prerequisitesCompleted)) {
-            return new EnrollmentResponse(learnerId, EnrollmentResult.PREREQ_NOT_MET, null, null);
-        }
         if (enrolled.contains(learnerId)) {
             return new EnrollmentResponse(learnerId, EnrollmentResult.ALREADY_ENROLLED, null, null);
         }
         if (waitlist.contains(learnerId)) {
             return new EnrollmentResponse(learnerId, EnrollmentResult.ALREADY_WAITLISTED, waitlistPosition(learnerId), null);
         }
-
+        if (!Boolean.TRUE.equals(prerequisitesCompleted)) {
+            return new EnrollmentResponse(learnerId, EnrollmentResult.PREREQ_NOT_MET, null, null);
+        }
         if (enrolled.size() < capacity) {
             enrolled.add(learnerId);
             return new EnrollmentResponse(learnerId, EnrollmentResult.ENROLLED, null, null);

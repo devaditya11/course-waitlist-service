@@ -3,4 +3,4 @@ spring:
     name: course-waitlist-service
 
 course:
-  capacity: 30
+  capacity: 2
