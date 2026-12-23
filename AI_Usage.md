@@ -1,6 +1,6 @@
 # AI Prompt and Use Record
 
-**Tool:** Claude (chat interface), DEVIN
+**Tool:** Claude (chat interface), Devin
 **Period:** 21 to 23 December 2026
 **Data shared with the AI:** the assessment brief, my design ideas and my source files. No credentials, real learner data or employer-specific details.
 
@@ -142,7 +142,7 @@ Because AI generated the test suite (E9), I checked it by introducing one delibe
 
 | Change made to the code | Test expected to fail | Observed |
 |---|---|---|
-| Remove `synchronized` from `validateAndSave` (run the suite several times, since races can pass by luck) | `concurrentEnrollsNeverExceedCapacity`, `concurrentDuplicateRequestsCreateOnlyOneRecord` | Both tests failed as expected: capacity assertion at `RegistrationServiceTest.java:269` and duplicate-record assertion at line 288. |
+| Remove `synchronized` from `validateAndSave` (ran 5 times, since races can pass by luck) | `concurrentEnrollsNeverExceedCapacity`, `concurrentDuplicateRequestsCreateOnlyOneRecord` | Failed in 2 of 5 runs: the unique-position assertion at `RegistrationServiceTest.java:269` and the duplicate-record assertion at line 288. Passed by luck in the other 3 runs. |
 | Change `enrolled.size() < capacity` to `<=` | `waitlistsInArrivalOrderWhenCourseIsFull`, invariants check | Tests fail as expected: a full-course learner got `ENROLLED` instead of `WAITLISTED`; the concurrent capacity check found 6 enrolled for capacity 5. |
 | Promote the last waitlisted learner instead of the first | `dropPromotesWaitlistedLearnersInArrivalOrder`, `repeatedDropDoesNotPromoteAnyoneElse` | Test fails as expected: expected `ben`, but got `dev`; the repeated-drop test also found `ben` still waitlisted instead of enrolled. |
 | Move the prerequisite check before the duplicate checks | `duplicateEnrollWhileWaitlistedKeepsOriginalPosition` | Test fails as expected: expected `ALREADY_WAITLISTED`, received `PREREQ_NOT_MET` (`RegistrationServiceTest.java:85`). |
@@ -151,4 +151,4 @@ Because AI generated the test suite (E9), I checked it by introducing one delibe
 | Promote on any drop, even when the learner was not enrolled | `dropOfUnknownLearnerReturnsNotEnrolledAndChangesNothing`, `repeatedDropDoesNotPromoteAnyoneElse` | Both tests fail as expected: the unknown drop promotes `ben` instead of `null`, and the repeated drop promotes `chitra` instead of `null`. |
 | Return 400 instead of 422 for `PREREQ_NOT_MET` in the controller | controller `prerequisiteNotMetReturns422` | Test fails as expected: expected HTTP 422, received HTTP 400 (`EnrollmentControllerTest.java:75`). |
 
-Conclusion: All 8 deliberate bugs were caught by at least one test. Removing synchronized failed in 2 of 5 runs, because the concurrency tests depend on thread timing.
+Conclusion: All 8 deliberate bugs were caught by at least one test. Seven were caught on every run; removing `synchronized` was caught in 2 of 5 runs, because the concurrency tests depend on thread timing.
