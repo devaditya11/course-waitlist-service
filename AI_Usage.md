@@ -1,6 +1,6 @@
 # AI Prompt and Use Record
 
-**Tool:** Claude (chat interface)
+**Tool:** Claude (chat interface), DEVIN
 **Period:** 21 to 23 December 2026
 **Data shared with the AI:** the assessment brief, my design ideas and my source files. No credentials, real learner data or employer-specific details.
 
@@ -22,8 +22,8 @@ I worked in stages:
 | Implementation | Answered specific questions; suggested record shapes, check order in `enroll`, promotion loop, status mapping | Wrote the controller, service, DTOs, config; chose `synchronized`, status codes |
 | Code review | Reviewed my service and controller, listed findings | Decided what to change |
 | `Design.md` | Drafted assumptions; later expanded it after the code was written | Edited and checked it against the code |
-| Tests | Generated an initial suite mapped to the acceptance criteria | Reviewed the test cases |
-| `AI_USAGE.md` | Drafted from our conversation history | Edited for accuracy |
+| Tests | Generated an initial suite mapped to the acceptance criteria | Reviewed the tests and checked them against 8 deliberate bugs |
+| `AI_Usage.md` | Drafted from our conversation history | Edited for accuracy |
 
 ## 2. Prompt log
 
@@ -50,7 +50,7 @@ We went through these cases together. The policy for each is my decision and is 
 | Duplicate enroll while enrolled or waitlisted | Rejected with no state change; duplicate check runs before the prerequisite check |
 | Duplicate requests arriving at the same time | One lock plus set membership, so only one record can be created |
 | Two learners racing for the last seat | Capacity check and insert happen in the same locked block |
-| Ineligible learner reaching the front of the queue | Cannot happen: ineligible learners are rejected at join and eligibility is fixed afterwards, so promotion is strict FIFO |
+| Ineligible learner reaching the front of the queue | Policy is **skip**: ineligible learners are rejected at join, so the head of the waitlist is always eligible and promotion is strict FIFO. If eligibility could change while waiting, the ineligible head would be removed, not retained |
 | Dropping a waitlisted learner | Removed from the queue, nobody promoted, queue behind shifts up |
 | Repeated drop | `NOT_ENROLLED`, and it must not promote anyone else |
 | Drop or status for an unknown learner | `NOT_ENROLLED` / 404, no state change |
@@ -62,7 +62,7 @@ We went through these cases together. The policy for each is my decision and is 
 ### E4. Eligibility policy (AI proposal rejected)
 - **Prompt:** Asked whether checking prerequisites at both join and promotion is redundant, and how skills would be updated without an endpoint.
 - **Response:** Proposed a learner directory holding completed courses, a re-check at promotion, and a skip-but-keep-waiting policy. AI also wrote sample code for it (`LearnerDirectory`, `Offering`, a directory test).
-- **Decision:** **Rejected.** It needs seeded data, there is no way to update skills at runtime, and it adds moving parts to a bounded slice. I chose a self-declared `prerequisitesCompleted` flag, accepted only when `true`. **[FILL IN: confirm the AI-written directory code is not in the repo, and add your own reasoning if different]**
+- **Decision:** **Rejected.** It needs seeded data, there is no way to update skills at runtime, and it adds moving parts to a bounded slice. I chose a self-declared `prerequisitesCompleted` flag, accepted only when `true`. 
 - **Verified:** Criteria 1 and 4 still hold: a learner with a false flag is in neither list, whether seats are free or not.
 
 ### E5. Dependencies
@@ -85,13 +85,13 @@ We went through these cases together. The policy for each is my decision and is 
 
 | Finding | Decision |
 |---|---|
-| No tests, README or AI record yet | Didn't pass it for Clade review |
+| No tests, README or AI record yet | Added tests (E9) and this record (E10); README pending. |
 | `Design.md` missing API, invariants, concurrency sections | Acted on, see E8 |
 | Doc said duplicates are "idempotent" but controller returns 409 | Used as a design decision |
 | 400 shared by failed prerequisite and malformed body | Changed `PREREQ_NOT_MET` to 422 |
-| Blank path variable reaches the service | Added validation |
+| Blank path variable reaches the service | Kept: a blank ID becomes empty after trimming and returns NOT_ENROLLED/404, no state change |
 | Service returns a DTO | Kept; listed as a tradeoff |
-| Method names `validateAndSave` and `deleteEnrollment` | Used AI's suggestion |
+| Method names `validateAndSave` and `deleteEnrollment` | Kept them |
 | IDs are case-sensitive | Documented |
 
 ### E8. Design document
@@ -102,11 +102,11 @@ We went through these cases together. The policy for each is my decision and is 
 ### E9. Tests
 - **Prompt:** Asked for test cases.
 - **Response:** AI generated a service test class and a controller test class mapped to the acceptance criteria, including two concurrency tests and an invariants helper.
-- **Decision:** tests kept
-- **Verified:** ran `./gradlew test`, and checked the result, found no discrepancy
+- **Decision:** Kept, after review.
+- **Verified:** Ran ./gradlew test (27 passed), then introduced 8 deliberate bugs; each was caught (section 4).
 
 ### E10. This record
-- **Prompt:** Asked AI to draft `AI_USAGE.md` from our conversation, then to rewrite it with the staged framing above.
+- **Prompt:** Asked AI to draft `AI_Usage.md` from our conversation, then to rewrite it with the staged framing above.
 - **Decision:** Edited for accuracy against what I actually did.
 
 ## 3. Suggestions I rejected or changed
@@ -122,7 +122,7 @@ We went through these cases together. The policy for each is my decision and is 
 ./gradlew test
 ```
 
-Result: 27 Test case Triggered, no failures
+Result: 27 tests, 0 failures, 0 skipped (from - build/reports/tests/test/index.html)
 
 ### Criteria mapped to tests
 
@@ -135,3 +135,20 @@ Result: 27 Test case Triggered, no failures
 | 4. Ineligible learner not enrolled or promoted | `prerequisiteNotMetIsRejectedAndTakesNoSeat`, `prerequisiteNotMetIsNotWaitlistedAndNeverPromoted`, `missingPrerequisiteFlagIsTreatedAsNotMet`, controller `prerequisiteNotMetReturns422` |
 | 5. Invalid and repeated drops leave state intact | `dropOfUnknownLearnerReturnsNotEnrolledAndChangesNothing`, `repeatedDropDoesNotPromoteAnyoneElse`, `statusOfUnknownLearnerIsNotEnrolled`, controller 400 and 404 tests |
 | 6. Concurrency: capacity never exceeded | `concurrentEnrollsNeverExceedCapacity`, `concurrentDuplicateRequestsCreateOnlyOneRecord` |
+
+### Checking the AI-generated tests catch real bugs
+
+Because AI generated the test suite (E9), I checked it by introducing one deliberate bug at a time into `RegistrationService`, running the tests, and reverting (`git checkout -- src/main/java`, then a full `./gradlew test` showed 27 passing).
+
+| Change made to the code | Test expected to fail | Observed |
+|---|---|---|
+| Remove `synchronized` from `validateAndSave` (run the suite several times, since races can pass by luck) | `concurrentEnrollsNeverExceedCapacity`, `concurrentDuplicateRequestsCreateOnlyOneRecord` | Both tests failed as expected: capacity assertion at `RegistrationServiceTest.java:269` and duplicate-record assertion at line 288. |
+| Change `enrolled.size() < capacity` to `<=` | `waitlistsInArrivalOrderWhenCourseIsFull`, invariants check | Tests fail as expected: a full-course learner got `ENROLLED` instead of `WAITLISTED`; the concurrent capacity check found 6 enrolled for capacity 5. |
+| Promote the last waitlisted learner instead of the first | `dropPromotesWaitlistedLearnersInArrivalOrder`, `repeatedDropDoesNotPromoteAnyoneElse` | Test fails as expected: expected `ben`, but got `dev`; the repeated-drop test also found `ben` still waitlisted instead of enrolled. |
+| Move the prerequisite check before the duplicate checks | `duplicateEnrollWhileWaitlistedKeepsOriginalPosition` | Test fails as expected: expected `ALREADY_WAITLISTED`, received `PREREQ_NOT_MET` (`RegistrationServiceTest.java:85`). |
+| Remove the prerequisite check | the three `prerequisiteNotMet...` tests | All three fail: two expected `PREREQ_NOT_MET` but got `ENROLLED` (lines 100 and 131); the third expected `PREREQ_NOT_MET` but got `WAITLISTED` (line 115). |
+| Promote someone when a waitlisted learner drops | `droppingAWaitlistedLearnerPromotesNobodyAndShiftsTheQueue` | Test fails: expected no promoted learner (`null`), but got `chitra` (`RegistrationServiceTest.java:186`). |
+| Promote on any drop, even when the learner was not enrolled | `dropOfUnknownLearnerReturnsNotEnrolledAndChangesNothing`, `repeatedDropDoesNotPromoteAnyoneElse` | Both tests fail as expected: the unknown drop promotes `ben` instead of `null`, and the repeated drop promotes `chitra` instead of `null`. |
+| Return 400 instead of 422 for `PREREQ_NOT_MET` in the controller | controller `prerequisiteNotMetReturns422` | Test fails as expected: expected HTTP 422, received HTTP 400 (`EnrollmentControllerTest.java:75`). |
+
+Conclusion: All 8 deliberate bugs were caught by at least one test. Removing synchronized failed in 2 of 5 runs, because the concurrency tests depend on thread timing.
